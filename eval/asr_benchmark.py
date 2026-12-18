@@ -3,6 +3,7 @@
 Reads a manifest (one JSON per line: {"audio": "path.wav", "text": "reference"})
 and reports, for each setup:
   - WER: word error rate (lower is better). The standard ASR metric.
+  - WER either script: same, but "shooting" written as "شوٹنگ" counts as correct (approximate).
   - CER: character error rate. Fairer for Urdu, where spelling varies a lot.
   - Wrong-language rate: how often Whisper's own first guess was not Urdu/English
     (mostly "hi" = Hindi). This is the problem our language restriction fixes.
@@ -43,6 +44,54 @@ def edit_distance(a: list, b: list) -> int:
             cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x != y)))
         prev = cur
     return prev[-1]
+
+
+# --- Fairer score: "shooting" and "شوٹنگ" are the same spoken word in two scripts ---
+_URDU_SOUND = {**dict.fromkeys("تٹط", "t"), **dict.fromkeys("ثسصزذضظژ", "s"), **dict.fromkeys("دڈ", "d"),
+               **dict.fromkeys("رڑ", "r"), **dict.fromkeys("نں", "n"), **dict.fromkeys("کق", "k"),
+               **dict.fromkeys("گغ", "g"), "ب": "b", "پ": "p", "ج": "j", "چ": "c", "خ": "k", "ش": "x",
+               "ف": "f", "ل": "l", "م": "m"}
+_LATIN_SOUND = [("tion", "xn"), ("sch", "sk"), ("sh", "x"), ("ch", "c_"), ("ph", "f"), ("ck", "k"), ("qu", "k"),
+                ("x", "ks") , ("ce", "s"), ("ci", "s"), ("cy", "s"), ("ge", "j"), ("z", "s"), ("q", "k")]
+
+
+def skeleton(word: str) -> str:
+    """Rough consonant outline of a word in either script: shooting -> xtng, شوٹنگ -> xtng."""
+    if re.search("[a-z]", word):
+        out = word.replace("sh", "\0").replace("tion", "\0n").replace("ch", "\1")
+        for a, b in _LATIN_SOUND:
+            if a not in ("sh", "tion", "ch"):
+                out = out.replace(a, b)
+        out = out.replace("c", "k").replace("\0", "x").replace("\1", "c")
+        out = re.sub("[^bcdfgjklmnprstx]", "", out)
+    else:
+        out = "".join(_URDU_SOUND.get(ch, "") for ch in word)
+    return re.sub(r"(.)\1+", r"\1", out)
+
+
+def same_spoken_word(a: str, b: str) -> bool:
+    """Equal, or one is Latin, the other Urdu script, and their consonants match."""
+    if a == b:
+        return True
+    if bool(re.search("[a-z]", a)) == bool(re.search("[a-z]", b)):
+        return False
+    x, y = skeleton(a), skeleton(b)
+    return len(x) >= 2 and x == y
+
+
+def lenient_wer(refs: list[str], hyps: list[str]) -> float:
+    err = tot = 0
+    for r, h in zip(refs, hyps):
+        a, b = normalize(r).split(), normalize(h).split()
+        prev = list(range(len(b) + 1))
+        for i, x in enumerate(a, 1):
+            cur = [i]
+            for j, y in enumerate(b, 1):
+                cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (not same_spoken_word(x, y))))
+            prev = cur
+        err += prev[-1]
+        tot += max(1, len(a))
+    return err / tot
 
 
 def error_rates(refs: list[str], hyps: list[str]) -> tuple[float, float]:
@@ -92,6 +141,7 @@ def run(manifest: Path, limit: int | None, whisper: str | None, restrict: bool, 
     wer, cer = error_rates(refs, hyps)
     return {"setup": f"{whisper or config.WHISPER_MODEL} | {'ur/en only' if restrict else 'auto language'}",
             "n": len(rows), "wer": round(wer, 4), "cer": round(cer, 4),
+            "wer_either_script": round(lenient_wer(refs, hyps), 4),
             "wrong_language_first_guess": round(wrong_lang / max(1, len(rows)), 4),
             "seconds": round(time.perf_counter() - t0, 1), "examples": rows[:15]}
 
@@ -113,5 +163,5 @@ if __name__ == "__main__":
         results.append(run(args.manifest, args.limit, args.whisper, restrict, partial))
     (out / name).write_text(json.dumps(results, ensure_ascii=False, indent=2), "utf-8")
     for r in results:
-        print(f"{r['setup']:55} n={r['n']}  WER {r['wer']:.1%}  CER {r['cer']:.1%}  "
+        print(f"{r['setup']:55} n={r['n']}  WER {r['wer']:.1%}  WER either script {r['wer_either_script']:.1%}  CER {r['cer']:.1%}  "
               f"wrong-language {r['wrong_language_first_guess']:.0%}  ({r['seconds']}s)")

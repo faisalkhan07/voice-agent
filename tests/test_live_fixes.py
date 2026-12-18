@@ -95,3 +95,11 @@ def test_caption_is_not_a_request():
     from agent.stt import is_caption
     assert is_caption("موسیقی") and is_caption("[Music]") and is_caption("موسیقی۔")
     assert not is_caption("موسیقی لگاؤ") and not is_caption("play music")
+
+
+def test_same_word_in_two_scripts():
+    from eval.asr_benchmark import lenient_wer, same_spoken_word
+    for latin, urdu in [("shooting", "شوٹنگ"), ("photo", "فوٹو"), ("project", "پروجیکٹ")]:
+        assert same_spoken_word(latin, urdu), latin
+    assert not same_spoken_word("photo", "شوٹنگ") and not same_spoken_word("photo", "video")
+    assert lenient_wer(["میں shooting کے بعد"], ["میں شوٹنگ کے بعد"]) == 0
