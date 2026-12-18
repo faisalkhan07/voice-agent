@@ -38,6 +38,10 @@ def test_allowed_language_kept():
     assert pick_language("en", [("en", 0.9)]) == "en"
 
 
+def test_unsure_english_on_mixed_speech_becomes_urdu():
+    assert pick_language("en", [("en", 0.55), ("ur", 0.2), ("hi", 0.15)]) == "ur"
+
+
 # --- Thinking ---
 def test_parse_decision_guards():
     assert parse_decision("not json")["tool"] == "none"

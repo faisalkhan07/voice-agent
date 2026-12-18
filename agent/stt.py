@@ -26,12 +26,23 @@ class Transcript:
     probability: float
 
 
+EN_CONFIDENT = 0.8   # below this, an "English" guess on mixed speech is usually Urdu with English words
+
+
 def pick_language(detected: str, all_probs: list[tuple[str, float]] | None,
                   allowed=config.ALLOWED_LANGUAGES) -> str:
-    """Return `detected` if allowed, otherwise the allowed language Whisper rated highest."""
+    """Return `detected` if allowed, otherwise the allowed language Whisper rated highest.
+
+    Mixed sentences like "آپ کا SOP note save ہو گیا" have enough English words that
+    Whisper sometimes calls them English, then writes the Urdu part as garbled
+    romanization ("Aka. Subnote save. Hulga."). So English must be a confident guess;
+    otherwise we decode as Urdu, which keeps English words readable.
+    """
+    scores = dict(all_probs or [])
+    if detected == "en" and "ur" in allowed and scores and scores.get("en", 1.0) < EN_CONFIDENT:
+        return "ur"
     if detected in allowed:
         return detected
-    scores = dict(all_probs or [])
     if detected == "hi" and "ur" in allowed:
         scores["ur"] = scores.get("ur", 0) + scores.get("hi", 0)  # Hindi guess almost always means Urdu here
     return max(allowed, key=lambda lang: scores.get(lang, 0.0))
