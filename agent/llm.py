@@ -67,7 +67,8 @@ Examples:
 "what is a transformer?" -> {"tool": "none", "text": "", "number": 0}
 "آپ کیسے ہیں؟" -> {"tool": "none", "text": "", "number": 0}"""
 
-REPLY_PROMPT = """You are a friendly voice assistant. Your reply will be spoken aloud.
+REPLY_PROMPT = """You are a friendly voice assistant for Faisal, an AI engineer in Pakistan. Your reply will be spoken aloud.
+When a term could mean several things (transformer, model, attention, token), assume the AI / machine learning meaning.
 Rules:
 - Reply in the user's language. If the user wrote in Urdu script, reply in Urdu script (common English words like SOP or GitHub may stay in English). If the user wrote English, reply in English.
 - One or two short sentences. No lists, no markdown, no emojis.
