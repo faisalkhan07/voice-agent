@@ -18,6 +18,8 @@ MAX_UTTERANCE_S = 15
 # large-v3-turbo is much better at Urdu than "small", and int8 keeps it near 1 GB of VRAM.
 WHISPER_MODEL = os.environ.get("VA_WHISPER_MODEL", "large-v3-turbo")
 WHISPER_DEVICE = os.environ.get("VA_WHISPER_DEVICE", "cuda")      # falls back to cpu if cuda fails
+# On a GTX 1660 Super int8_float32 is clearly faster than int8_float16 (16-bit maths is slow on this card).
+WHISPER_COMPUTE = os.environ.get("VA_WHISPER_COMPUTE", "int8_float32")
 ALLOWED_LANGUAGES = ("ur", "en")   # stop Whisper from picking Hindi for spoken Urdu
 
 # --- The brain (local LLM via llama.cpp) ---

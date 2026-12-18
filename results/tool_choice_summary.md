@@ -1,4 +1,17 @@
-# Tool choice: Qwen2.5-3B vs Qwen3-4B
+# Tool choice
+
+## After the second live test
+
+Qwen2.5-3B with new prompt examples and simple word checks in code (`agent/guards.py`), same day:
+
+| Test sentences | LLM + word checks | LLM alone |
+|---|---|---|
+| Original 36 + 12 added after the live test | 48/48 | 45/48 |
+| 20 new sentences, written after the fixes and not used to tune them | 20/20 | 19/20 |
+
+The 48 were used to tune the fixes, so 48/48 is not a fair accuracy estimate. All sets are small.
+
+## Earlier comparison: Qwen2.5-3B vs Qwen3-4B
 
 36 hand-written sentences (English, Urdu script, Roman Urdu). Both models Q4_K_M, fully on a GTX 1660 Super.
 Run on 2026-12-19 with `python eval/tool_choice.py <model> <model>`.

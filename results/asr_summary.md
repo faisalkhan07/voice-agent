@@ -10,6 +10,10 @@ faster-whisper large-v3-turbo, beam size 1, GTX 1660 Super. Lower is better. Run
 
 "Either script" counts "shooting" written as "شوٹنگ" as correct. It matches rough consonant outlines, so it is approximate.
 
+The table used the `int8_float16` setting. The agent now uses `int8_float32` and runs Whisper's encoder once per
+clip instead of twice. Our rule on the same 200 clips: WER 50.4%, either script 45.7%, CER 48.0%, so no loss, and
+the run took 155 s instead of 505 s.
+
 Whisper's first language guess: English 112, Urdu 57, Hindi 26, other 5. So 31 of 200 (16%) were neither Urdu nor English.
 
 Where our rule helps and where it doesn't (WER):

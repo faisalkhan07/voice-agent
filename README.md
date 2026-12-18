@@ -33,6 +33,8 @@ Design choices worth knowing:
 - **Mixed replies are split by script** so the Urdu voice reads Urdu and the English voice reads English.
 - **The mic is muted while the agent speaks**, so it doesn't hear and answer itself. With `--barge-in` (and headphones) you can interrupt it instead.
 - **Replies are streamed sentence by sentence**: the next sentence is generated and synthesized while the current one plays, so the first words come out much sooner.
+- **Whisper listens to each clip once.** The result of language detection is reused for writing the text. With `int8_float32` this cut listening from about 2.5 s to 0.8 s on a GTX 1660 Super.
+- **Plain code double-checks the LLM's choice** (`agent/guards.py`): no Google search unless you asked for one, no reminder without a time, and a clear "I can't do that" for messages and calls.
 - **The LLM can only pick from whitelisted actions.** It never runs a command it wrote itself.
 
 ## Run it (Windows, NVIDIA GPU)
@@ -75,7 +77,7 @@ Run on a GTX 1660 Super. Whisper fine-tuning results are still to come.
 
 Mixed speech is still hard: 77 of the 200 clips came out with no Urdu script at all, often as an English translation.
 
-**Tool choice** on 36 mixed-language commands ([details](results/tool_choice_summary.md)): Qwen2.5-3B 92%, Qwen3-4B 97%. Qwen2.5-3B stays the default because Qwen3-4B leaves too little GPU memory next to Whisper. Try it with `--llm`.
+**Tool choice** on 36 mixed-language commands ([details](results/tool_choice_summary.md)): Qwen2.5-3B 92%, Qwen3-4B 97%. After fixes from a live test (prompt examples plus word checks in `agent/guards.py`), Qwen2.5-3B got 20 of 20 new sentences right. Qwen2.5-3B stays the default because Qwen3-4B leaves too little GPU memory next to Whisper. Try it with `--llm`.
 
 **Urdu voice**, Matcha vs MMS. Set `VA_URDU_TTS=mms` to switch back:
 - User listening test (one listener, 6 sentences): Matcha clearer.

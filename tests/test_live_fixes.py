@@ -142,3 +142,31 @@ def test_word_checks():
     assert tool("set_reminder", "remind me in an hour to call Ali") == "set_reminder"
     assert tool("web_search", "google how to send a message on WhatsApp") == "web_search"
     assert tool("none", "what is message passing in graph networks?") == "none"
+
+
+def test_reminder_without_a_time():
+    from agent.guards import check_call
+    def tool(text):
+        return check_call({"tool": "set_reminder", "text": "x", "number": 0}, text)["tool"]
+    assert tool("لکھ لو کہ امی کی دوائی لانی ہے") == "add_note"
+    assert tool("don't let me forget to email Professor Ahmed") == "add_note"
+    assert tool("Ali ko call karo") == "unsupported"
+    assert tool("buy milk on the way home") == "add_note"       # the LLM invented "30 minutes"
+    assert tool("aadhe ghante baad yaad dila dena namaz ka") == "set_reminder"
+    assert tool("set a 10 minute timer") == "set_reminder"
+    assert tool("remind me to call Ali") == "set_reminder"
+
+
+def test_whisper_encoder_runs_once_per_clip():
+    import numpy as np
+    from types import SimpleNamespace
+    from agent.stt import reuse_encoder_output
+    runs = []
+    model = SimpleNamespace(encode=lambda f: runs.append(1) or len(runs))
+    reuse_encoder_output(model)
+    clip = np.random.rand(128, 3000).astype(np.float32)
+    again = clip.copy()
+    again[:, 360] = 0                       # faster-whisper drops one frame the second time
+    assert model.encode(clip) == 1 and model.encode(again) == 1
+    other = np.random.rand(128, 3000).astype(np.float32)
+    assert model.encode(other) == 2         # a different clip is really encoded

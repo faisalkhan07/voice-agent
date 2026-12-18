@@ -58,6 +58,30 @@ def pick_language(detected: str, all_probs: list[tuple[str, float]] | None,
     return max(allowed, key=lambda lang: scores.get(lang, 0.0))
 
 
+def same_sound(a: np.ndarray | None, b: np.ndarray) -> bool:
+    """Same spectrogram? faster-whisper drops the clip's last 10 ms frame in its second call, so allow one."""
+    if a is None or a.shape != b.shape:
+        return False
+    return int((a != b).any(axis=tuple(range(a.ndim - 1))).sum()) <= 1
+
+
+def reuse_encoder_output(model) -> None:
+    """Make Whisper listen to each clip once instead of twice.
+
+    Whisper has an encoder (listens) and a decoder (writes). faster-whisper runs the slow
+    encoder once to detect the language and again to write the text. The sound is the same,
+    so we keep the last result and hand it back when the same clip comes in again.
+    """
+    encode, last = model.encode, {}
+
+    def cached(features):
+        if not same_sound(last.get("in"), features):
+            last["out"], last["in"] = encode(features), features.copy()
+        return last["out"]
+
+    model.encode = cached
+
+
 class SpeechToText:
     def __init__(self, model_name=config.WHISPER_MODEL, device=config.WHISPER_DEVICE):
         add_nvidia_dlls()
@@ -65,7 +89,7 @@ class SpeechToText:
 
         try:
             self.model = WhisperModel(model_name, device=device,
-                                      compute_type="int8_float16" if device == "cuda" else "int8",
+                                      compute_type=config.WHISPER_COMPUTE if device == "cuda" else "int8",
                                       download_root=str(config.MODELS_DIR / "whisper"))
             self.device = device
         except Exception as e:  # missing CUDA libraries, not enough VRAM, ...
@@ -73,6 +97,8 @@ class SpeechToText:
             self.model = WhisperModel("small", device="cpu", compute_type="int8",
                                       download_root=str(config.MODELS_DIR / "whisper"))
             self.device = "cpu"
+
+        reuse_encoder_output(self.model)
 
     def transcribe(self, audio: np.ndarray) -> Transcript:
         segments, info = self.model.transcribe(audio, beam_size=1, vad_filter=False)
