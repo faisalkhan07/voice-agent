@@ -4,6 +4,7 @@ faster-whisper>=1.1
 nvidia-cublas-cu12
 nvidia-cudnn-cu12==9.*
 silero-vad>=5.1
+onnxruntime
 sounddevice
 transformers>=4.44
 num2words

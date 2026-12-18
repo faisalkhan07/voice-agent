@@ -17,6 +17,18 @@ import numpy as np
 from . import config
 
 
+def load_vad():
+    """Silero VAD. The default TorchScript build can fail to load on some torch versions,
+    so fall back to the ONNX build (same model, runs on onnxruntime)."""
+    from silero_vad import load_silero_vad
+
+    try:
+        return load_silero_vad()
+    except Exception as e:  # noqa: BLE001
+        print(f"[audio] TorchScript VAD failed ({type(e).__name__}); using the ONNX build")
+        return load_silero_vad(onnx=True)
+
+
 class Segmenter:
     """Turns a stream of (chunk, speech_probability) into finished utterances.
 
@@ -76,9 +88,7 @@ class Listener:
 
     def __init__(self, barge_in: bool = False):
         import sounddevice as sd
-        from silero_vad import load_silero_vad
-
-        self.vad = load_silero_vad()
+        self.vad = load_vad()
         self.segmenter = Segmenter()
         self.barge_in = barge_in
         self.speaking = threading.Event()

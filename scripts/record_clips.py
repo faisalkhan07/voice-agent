@@ -79,13 +79,13 @@ def record_one(sd, vad, max_s=12) -> np.ndarray:
 def main():
     import sounddevice as sd
     import soundfile as sf
-    from silero_vad import load_silero_vad
+    from agent.audio import load_vad
 
     out_dir = config.DATA_DIR / "clips"
     out_dir.mkdir(parents=True, exist_ok=True)
     manifest = out_dir / "manifest.jsonl"
     done = {json.loads(l)["text"] for l in manifest.read_text("utf-8").splitlines()} if manifest.exists() else set()
-    vad = load_silero_vad()
+    vad = load_vad()
     todo = [s for s in SENTENCES if s not in done]
     print(f"{len(done)} recorded, {len(todo)} to go. Ctrl+C to stop anytime.\n")
     for i, text in enumerate(todo, len(done) + 1):
