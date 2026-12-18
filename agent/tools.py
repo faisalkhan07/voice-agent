@@ -108,6 +108,7 @@ class Toolbox:
 
     def __init__(self, notes: Notes, reminders: Reminders, docs=None):
         self.notes, self.reminders = notes, reminders
+        self.waiting_for_note = False   # we asked "what should I write?" and expect the answer next
         self._docs = docs   # DocSearch, loaded on first use (the embedding model takes a few seconds)
 
     def docs(self):
@@ -124,12 +125,25 @@ class Toolbox:
         """
         from . import pc
         from .duration import parse_duration_minutes
+        from .guards import is_empty_note
+
+        if self.waiting_for_note:
+            self.waiting_for_note = False
+            # The answer to "what should I write?". Any other clear command still wins.
+            if call.get("tool", "none") in ("none", "add_note", "unsupported") and not is_empty_note(user_text):
+                call.update(tool="add_note", text=user_text.strip(), number=0)
+                return self.notes.add(user_text)
 
         tool = call.get("tool", "none")
         text = str(call.get("text", "")).strip()
         number = call.get("number", 0) or 0
         if tool == "add_note":
+            if is_empty_note(user_text or text):
+                self.waiting_for_note = True
+                return "Ask: what should the note say?"
             return self.notes.add(text)
+        if tool == "unsupported":
+            return "Error: there is no tool for that."
         if tool == "list_notes":
             return self.notes.list()
         if tool == "remove_note":

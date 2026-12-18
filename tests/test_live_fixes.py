@@ -103,3 +103,42 @@ def test_same_word_in_two_scripts():
         assert same_spoken_word(latin, urdu), latin
     assert not same_spoken_word("photo", "شوٹنگ") and not same_spoken_word("photo", "video")
     assert lenient_wer(["میں shooting کے بعد"], ["میں شوٹنگ کے بعد"]) == 0
+
+
+def test_empty_note_asks_then_saves_the_answer(tmp_path):
+    tools = Toolbox(Notes(tmp_path / "n.json"), Reminders(lambda t: None, tmp_path / "r.json"))
+    call = {"tool": "add_note", "text": "Note written", "number": 0}
+    result = tools.run(call, "Can you write a note?")
+    assert result.startswith("Ask") and templated_reply(call, result, "en") == "Sure, what should the note say?"
+    assert tools.notes.list() == "There are no notes."
+    answer = {"tool": "none", "text": "", "number": 0}
+    assert "buy milk" in tools.run(answer, "buy milk") and answer["tool"] == "add_note"
+    assert tools.run({"tool": "none"}, "hello") is None            # back to normal afterwards
+
+
+def test_command_after_empty_note_still_works(tmp_path):
+    tools = Toolbox(Notes(tmp_path / "n.json"), Reminders(lambda t: None, tmp_path / "r.json"))
+    tools.run({"tool": "add_note", "text": ""}, "نوٹ لکھو")
+    assert "no reminders" in tools.run({"tool": "list_reminders"}, "which reminders do I have?")
+    assert tools.notes.list() == "There are no notes."
+
+
+def test_is_empty_note():
+    from agent.guards import is_empty_note
+    assert is_empty_note("No, write a note for me.") and is_empty_note("ایک نوٹ لکھو")
+    assert not is_empty_note("write a note: buy milk") and not is_empty_note("یاد رکھنا کہ کل SOP ختم کرنی ہے")
+
+
+def test_word_checks():
+    from agent.guards import check_call
+    def tool(chosen, text):
+        return check_call({"tool": chosen, "text": "x", "number": 0}, text)["tool"]
+    assert tool("web_search", "کیا aliens سچ میں exist کرتے ہیں؟") == "none"
+    assert tool("web_search", "گوگل پہ سرچ کرو") == "web_search"
+    assert tool("list_notes", "مطلب کیا ہے؟") == "none"
+    assert tool("list_notes", "aaj kya karna hai?") == "list_notes"
+    assert tool("none", "Can you use my browser WhatsApp to send a message to Nadia Khan?") == "unsupported"
+    assert tool("web_search", "واتس اپ پہ نادیا کو میسج کر سکتے ہو گوگل پہ") == "unsupported"
+    assert tool("set_reminder", "remind me in an hour to call Ali") == "set_reminder"
+    assert tool("web_search", "google how to send a message on WhatsApp") == "web_search"
+    assert tool("none", "what is message passing in graph networks?") == "none"

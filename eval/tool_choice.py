@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from agent.guards import check_call  # noqa: E402
 from agent.llm import Brain  # noqa: E402
 
 # (sentence, expected tool, expected number or None)
@@ -62,22 +63,41 @@ CASES = [
     ("tell me a joke about programmers", "none", None),
 ]
 
+# Added after the second live test. The first five are real sentences the agent got wrong.
+LIVE_CASES = [
+    ("مطلب کیا ہے؟", "none", None),
+    ("کیا aliens سچ میں exist کرتے ہیں؟", "none", None),
+    ("آج کیا کرنا یہ بتاؤ", "list_notes", None),
+    ("واتس اپ پہ نادیا کو میسج کر سکتے ہو گوگل پہ", "unsupported", None),
+    ("Can you use my browser WhatsApp to send a message to Nadia Khan?", "unsupported", None),
+    ("Can you write a note?", "add_note", None),   # the agent then asks what to write
+    ("Ali ko call karo", "unsupported", None),
+    ("send an email to my professor", "unsupported", None),
+    ("who invented Python?", "none", None),
+    ("چاند زمین سے کتنا دور ہے؟", "none", None),
+    ("show me my tasks", "list_notes", None),
+    ("google best laptops for students", "web_search", None),
+]
+
 
 def evaluate(model_path: str) -> dict:
     brain = Brain(model_path)
     rows, correct, number_ok, number_total, times = [], 0, 0, 0, []
-    for text, tool, number in CASES:
+    for text, tool, number in CASES + LIVE_CASES:
         t = time.perf_counter()
-        call = brain.decide(text)
+        raw = brain.decide_raw(text)
+        call = check_call(raw, text)
         times.append(time.perf_counter() - t)
         ok = call["tool"] == tool
         correct += ok
         if number is not None:
             number_total += 1
             number_ok += ok and abs(float(call.get("number", 0)) - number) < 0.5
-        rows.append({"text": text, "expected": tool, "got": call, "ok": ok})
+        rows.append({"text": text, "expected": tool, "got": call, "ok": ok, "raw_tool": raw["tool"]})
     del brain
-    return {"model": Path(model_path).name, "accuracy": correct / len(CASES),
+    return {"model": Path(model_path).name, "accuracy": correct / len(rows),
+            "first_36": sum(r["ok"] for r in rows[:len(CASES)]), "live_12": sum(r["ok"] for r in rows[len(CASES):]),
+            "llm_alone": sum(r["raw_tool"] == r["expected"] for r in rows),
             "numbers_right": f"{number_ok}/{number_total}",
             "median_ms": round(1000 * sorted(times)[len(times) // 2]), "rows": rows}
 
@@ -90,6 +110,8 @@ if __name__ == "__main__":
     print(f"\n{'model':45} accuracy  numbers  median")
     for r in results:
         print(f"{r['model']:45} {r['accuracy']:.0%}      {r['numbers_right']:7}  {r['median_ms']}ms")
+        print(f"   original {r['first_36']}/{len(CASES)}, from live test {r['live_12']}/{len(LIVE_CASES)}, "
+              f"LLM without the word checks {r['llm_alone']}/{len(r['rows'])}")
         for row in r["rows"]:
             if not row["ok"]:
                 print(f"   MISS: {row['text']!r} expected {row['expected']}, got {row['got']['tool']}")

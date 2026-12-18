@@ -16,9 +16,11 @@ from datetime import datetime
 
 from . import config
 from .gpu import add_nvidia_dlls
+from .guards import check_call
 
 TOOLS = ["none", "add_note", "list_notes", "remove_note", "set_reminder", "list_reminders", "get_time",
-         "search_files", "open_app", "open_project", "open_website", "web_search", "youtube", "volume"]
+         "search_files", "open_app", "open_project", "open_website", "web_search", "youtube", "volume",
+         "unsupported"]
 
 DECIDE_SCHEMA = {
     "type": "object",
@@ -47,7 +49,8 @@ Tools:
 - web_search: ONLY when the user says to google/search/look up something on the web. text = search query
 - youtube: search or play something on YouTube. text = what to play
 - volume: change volume. text = "up", "down" or "mute", number = steps (default 5)
-- none: anything else (chat, general knowledge questions, greetings)
+- unsupported: the user wants an ACTION no tool above can do (send a WhatsApp message or email, make a call, order food, delete files)
+- none: anything else (chat, greetings, questions about the world or the meaning of something)
 
 Examples:
 "remember that I have to finish my SOP tomorrow" -> {"tool": "add_note", "text": "finish my SOP tomorrow", "number": 0}
@@ -67,13 +70,18 @@ Examples:
 "what is a transformer?" -> {"tool": "none", "text": "", "number": 0}
 "what is LoRA?" -> {"tool": "none", "text": "", "number": 0}
 "explain attention in simple words" -> {"tool": "none", "text": "", "number": 0}
-"آپ کیسے ہیں؟" -> {"tool": "none", "text": "", "number": 0}"""
+"آپ کیسے ہیں؟" -> {"tool": "none", "text": "", "number": 0}
+"اس کا کیا مطلب ہوتا ہے؟" -> {"tool": "none", "text": "", "number": 0}
+"کیا مریخ پر پانی ہے؟" -> {"tool": "none", "text": "", "number": 0}
+"مجھے آج کے کام بتاؤ" -> {"tool": "list_notes", "text": "", "number": 0}
+"Sara ko WhatsApp pe message bhejo" -> {"tool": "unsupported", "text": "send a WhatsApp message", "number": 0}"""
 
 REPLY_PROMPT = """You are a friendly voice assistant for Faisal, an AI engineer in Pakistan. Your reply will be spoken aloud.
 When a term could mean several things (transformer, model, attention, token), assume the AI / machine learning meaning.
 Rules:
 - Reply in the user's language. If the user wrote in Urdu script, reply in Urdu script (common English words like SOP or GitHub may stay in English). If the user wrote English, reply in English.
 - One or two short sentences. No lists, no markdown, no emojis.
+- You can't send messages or emails, make calls, or order things. Never say you did or will. You can take notes, set reminders, search the user's files, and open apps and websites.
 - If a tool result is given, base your reply on it and don't invent anything else.
 Current time: {now}"""
 
@@ -100,6 +108,10 @@ class Brain:
         self._decide_state = self.llm.save_state()
 
     def decide(self, user_text: str) -> dict:
+        """The LLM's choice, corrected by the simple word checks in guards.py."""
+        return check_call(self.decide_raw(user_text), user_text)
+
+    def decide_raw(self, user_text: str) -> dict:
         if self._decide_state is not None:
             self.llm.load_state(self._decide_state)
         out = self.llm.create_chat_completion(

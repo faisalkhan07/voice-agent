@@ -31,6 +31,11 @@ def templated_reply(call: dict, result: str | None, lang: str) -> str | None:
     ur = lang == "ur"
     if result is None or tool == "none" or tool == "search_files":
         return None
+    if tool == "unsupported":
+        return ("معذرت، یہ میں نہیں کر سکتا۔ میں نوٹ لکھ سکتا ہوں، یاد دلا سکتا ہوں، اور ایپس کھول سکتا ہوں۔" if ur else
+                "Sorry, I can't do that. I can take notes, set reminders, and open apps and websites.")
+    if result.startswith("Ask:"):
+        return "نوٹ میں کیا لکھوں؟" if ur else "Sure, what should the note say?"
     if result.startswith("Error"):
         return "معذرت، یہ نہیں ہو سکا۔" if ur else "Sorry, I couldn't do that. " + result.removeprefix("Error:").strip()
 
