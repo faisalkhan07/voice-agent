@@ -86,6 +86,11 @@ class Brain:
         if not model_path.exists():
             raise FileNotFoundError(f"LLM not found at {model_path}. Run: python scripts/download_models.py")
         self.llm = Llama(model_path=str(model_path), n_gpu_layers=n_gpu_layers, n_ctx=4096, verbose=False)
+        # Prefix cache. The long "decide" instructions are identical every turn, but the model
+        # alternates between two different prompts (decide / reply), which used to throw the
+        # processed prompt away each time. With the cache, only your new sentence is processed.
+        from llama_cpp import LlamaRAMCache
+        self.llm.set_cache(LlamaRAMCache(capacity_bytes=1 << 30))
         self.history: list[dict] = []   # recent conversation, so follow-ups make sense
 
     def decide(self, user_text: str) -> dict:
@@ -97,26 +102,31 @@ class Brain:
         )
         return parse_decision(out["choices"][0]["message"]["content"])
 
-    def reply(self, user_text: str, tool_result: str | None) -> str:
+    def _reply_messages(self, user_text: str, tool_result: str | None, lang: str) -> list[dict]:
         system = REPLY_PROMPT.format(now=datetime.now().strftime("%I:%M %p, %A %d %B %Y"))
-        content = user_text if tool_result is None else f"{user_text}\n\n[Tool result: {tool_result}]"
-        messages = [{"role": "system", "content": system}, *self.history[-6:],
-                    {"role": "user", "content": content}]
+        language = "URDU (Urdu script)" if lang == "ur" else "ENGLISH"
+        content = f"{user_text}\n\n[Reply ONLY in {language}.]"
+        if tool_result is not None:
+            content = f"{user_text}\n\n[Tool result: {tool_result}]\n[Reply ONLY in {language}, using only the tool result.]"
+        # Old turns made the 3B model mix up details ("drink water" for a SOP note), so a reply
+        # that is based on a tool result gets no history at all.
+        history = [] if tool_result is not None else self.history[-4:]
+        return [{"role": "system", "content": system}, *history, {"role": "user", "content": content}]
+
+    def reply(self, user_text: str, tool_result: str | None, lang: str = "en") -> str:
+        messages = self._reply_messages(user_text, tool_result, lang)
         out = self.llm.create_chat_completion(messages=messages, temperature=0.3, max_tokens=120)
         text = (out["choices"][0]["message"]["content"] or "").strip()
         self.history += [{"role": "user", "content": user_text}, {"role": "assistant", "content": text}]
         return text
 
-    def reply_stream(self, user_text: str, tool_result: str | None):
+    def reply_stream(self, user_text: str, tool_result: str | None, lang: str = "en"):
         """Like reply(), but yields one sentence at a time as the model writes it.
 
         Why: speaking can start as soon as the FIRST sentence is ready instead of
         waiting for the whole answer. This is the biggest latency win in step 2.
         """
-        system = REPLY_PROMPT.format(now=datetime.now().strftime("%I:%M %p, %A %d %B %Y"))
-        content = user_text if tool_result is None else f"{user_text}\n\n[Tool result: {tool_result}]"
-        messages = [{"role": "system", "content": system}, *self.history[-6:],
-                    {"role": "user", "content": content}]
+        messages = self._reply_messages(user_text, tool_result, lang)
         stream = self.llm.create_chat_completion(messages=messages, temperature=0.3, max_tokens=120, stream=True)
         splitter, full = SentenceSplitter(), []
         for part in stream:

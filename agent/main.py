@@ -20,6 +20,10 @@ import queue
 import threading
 import time
 
+import json
+
+from . import config
+from .replies import detect_lang, templated_reply
 from .tools import Notes, Reminders, Toolbox
 
 
@@ -114,6 +118,11 @@ def main():
     reminders.start()
     tools = Toolbox(Notes(), reminders)
 
+    # Every turn is also written to a log file as plain data. The terminal can show Urdu
+    # in the wrong order, but the file always holds exactly what Whisper wrote.
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    log_path = config.DATA_DIR / "session_log.jsonl"
+
     print("Ready. Speak (or type) in Urdu or English. Ctrl+C to quit.\n")
     while True:
         try:
@@ -122,12 +131,13 @@ def main():
                 if not user_text:
                     continue
                 timer = Timer()
+                lang, detected = detect_lang(user_text), "-"
             else:
                 audio = listener.next_utterance()
                 timer = Timer()
                 result = stt.transcribe(audio)
                 timer.mark("stt")
-                user_text = result.text
+                user_text, lang, detected = result.text, result.language, result.detected
                 if not user_text:
                     continue
                 note = f" (Whisper first guessed '{result.detected}')" if result.detected != result.language else ""
@@ -135,12 +145,19 @@ def main():
 
             call = brain.decide(user_text)
             timer.mark("decide")
-            tool_result = tools.run(call)
+            tool_result = tools.run(call, user_text)
             if tool_result is not None:
                 print(f"  tool: {call['tool']}({call.get('text', '')!r}) -> {tool_result[:200]}")
                 timer.mark("tool")
-            speak_sentences(brain.reply_stream(user_text, tool_result), timer)
+            fixed = templated_reply(call, tool_result, lang)
+            sentences = [fixed] if fixed else brain.reply_stream(user_text, tool_result, lang)
+            speak_sentences(sentences, timer)
             timer.mark("done")
+            with log_path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps({"heard": user_text, "lang": lang, "whisper_first_guess": detected,
+                                    "call": call, "tool_result": tool_result, "templated": bool(fixed),
+                                    "timings_ms": {k: round(1000 * (x - timer.t0)) for k, x in timer.marks.items()}},
+                                   ensure_ascii=False) + "\n")
             print(f"  [{timer.report()}]\n")
         except KeyboardInterrupt:
             print("\nBye!")

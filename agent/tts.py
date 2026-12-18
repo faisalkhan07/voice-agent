@@ -78,9 +78,9 @@ class Speaker:
 
     def render(self, text: str) -> tuple[np.ndarray, int]:
         parts = []
-        for lang, chunk in split_by_script(text):
-            if lang == "en":
-                chunk = number_words(chunk)
+        # Digits become English words BEFORE splitting, so "20 منٹ" is spoken as
+        # "twenty" (English voice) + "منٹ" (Urdu voice) instead of the digits being dropped.
+        for lang, chunk in split_by_script(number_words(text)):
             parts.append(self.voices[lang].synthesize(chunk))
             parts.append(np.zeros(int(0.08 * self.voices[lang].sample_rate), dtype=np.float32))  # tiny pause
         sr = self.voices["en"].sample_rate  # both MMS voices are 16 kHz

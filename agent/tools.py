@@ -116,9 +116,14 @@ class Toolbox:
             self._docs = DocSearch()
         return self._docs
 
-    def run(self, call: dict) -> str | None:
-        """Run the LLM's chosen tool. Returns None when no tool was needed."""
+    def run(self, call: dict, user_text: str = "") -> str | None:
+        """Run the LLM's chosen tool. Returns None when no tool was needed.
+
+        `user_text` lets us double-check numbers: the LLM picks WHAT to do, but durations
+        come from the words you actually said (see duration.py).
+        """
         from . import pc
+        from .duration import parse_duration_minutes
 
         tool = call.get("tool", "none")
         text = str(call.get("text", "")).strip()
@@ -130,6 +135,9 @@ class Toolbox:
         if tool == "remove_note":
             return self.notes.done(int(number))
         if tool == "set_reminder":
+            heard = parse_duration_minutes(user_text)
+            if heard is not None:
+                number = call["number"] = heard
             return self.reminders.add(text or "Reminder", float(number))
         if tool == "list_reminders":
             return self.reminders.list()
