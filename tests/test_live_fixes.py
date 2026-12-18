@@ -89,3 +89,9 @@ def test_resample_length():
     import numpy as np
     from agent.tts import resample
     assert resample(np.zeros(16000, np.float32), 16000, 22050).size == 22050
+
+
+def test_caption_is_not_a_request():
+    from agent.stt import is_caption
+    assert is_caption("موسیقی") and is_caption("[Music]") and is_caption("موسیقی۔")
+    assert not is_caption("موسیقی لگاؤ") and not is_caption("play music")

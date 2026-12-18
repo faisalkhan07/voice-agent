@@ -56,16 +56,17 @@ def error_rates(refs: list[str], hyps: list[str]) -> tuple[float, float]:
     return w_err / w_tot, c_err / c_tot
 
 
-def run(manifest: Path, limit: int | None, whisper: str | None, restrict: bool):
+def run(manifest: Path, limit: int | None, whisper: str | None, restrict: bool, partial: Path | None = None):
     import soundfile as sf
     from agent import config
     from agent.stt import SpeechToText
 
     rows = [json.loads(line) for line in manifest.read_text("utf-8").splitlines() if line.strip()][:limit]
     stt = SpeechToText(model_name=whisper or config.WHISPER_MODEL)
-    allowed = config.ALLOWED_LANGUAGES if restrict else ("ur", "en", "hi") + tuple("abcdefghijklmnopqrstuvwxyz")
+    if partial:
+        partial.write_text("", "utf-8")
     refs, hyps, wrong_lang, t0 = [], [], 0, time.perf_counter()
-    for row in rows:
+    for i, row in enumerate(rows, 1):
         path = Path(row["audio"]) if Path(row["audio"]).is_absolute() else manifest.parent / row["audio"]
         audio, sr = sf.read(path, dtype="float32")
         if audio.ndim > 1:
@@ -83,6 +84,11 @@ def run(manifest: Path, limit: int | None, whisper: str | None, restrict: bool):
         refs.append(row["text"])
         hyps.append(text)
         row["hyp"], row["detected"] = text, detected
+        if partial:   # save every clip right away, so a crash doesn't lose the whole run
+            with partial.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        if i % 25 == 0:
+            print(f"  {i}/{len(rows)} clips, {time.perf_counter() - t0:.0f}s", flush=True)
     wer, cer = error_rates(refs, hyps)
     return {"setup": f"{whisper or config.WHISPER_MODEL} | {'ur/en only' if restrict else 'auto language'}",
             "n": len(rows), "wer": round(wer, 4), "cer": round(cer, 4),
@@ -98,13 +104,13 @@ if __name__ == "__main__":
     ap.add_argument("--only-restricted", action="store_true", help="skip the plain-Whisper baseline")
     args = ap.parse_args()
 
-    results = []
-    if not args.only_restricted:
-        results.append(run(args.manifest, args.limit, args.whisper, restrict=False))
-    results.append(run(args.manifest, args.limit, args.whisper, restrict=True))
     out = Path(__file__).resolve().parent.parent / "results"
     out.mkdir(exist_ok=True)
     name = f"asr_{args.manifest.parent.name}_{Path(args.whisper or 'base').name}.json"
+    results = []
+    for restrict in ([True] if args.only_restricted else [False, True]):
+        partial = (out / name).with_suffix(f".{'restricted' if restrict else 'auto'}.jsonl")
+        results.append(run(args.manifest, args.limit, args.whisper, restrict, partial))
     (out / name).write_text(json.dumps(results, ensure_ascii=False, indent=2), "utf-8")
     for r in results:
         print(f"{r['setup']:55} n={r['n']}  WER {r['wer']:.1%}  CER {r['cer']:.1%}  "

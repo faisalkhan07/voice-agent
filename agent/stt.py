@@ -18,6 +18,16 @@ from . import config
 from .gpu import add_nvidia_dlls
 
 
+# Whisper learned from subtitles, so for noise (or English forced into Urdu) it can write a
+# caption like "[music]" instead of speech. In the first live test a bare "موسیقی" opened YouTube.
+CAPTIONS = {"موسیقی", "music", "applause", "تالیاں"}
+
+
+def is_caption(text: str) -> bool:
+    """True if the WHOLE text is just a subtitle caption. "موسیقی لگاؤ" is a real request."""
+    return text.strip(" .!?۔؟[]()♪*\n").lower() in CAPTIONS
+
+
 @dataclass
 class Transcript:
     text: str
@@ -70,5 +80,12 @@ class SpeechToText:
         if lang != info.language:
             segments, _ = self.model.transcribe(audio, beam_size=1, language=lang)
         text = " ".join(s.text.strip() for s in segments).strip()
+        if is_caption(text) and lang == "ur" and info.language == "en":
+            # Whisper thought it was English and we overruled it: try English before giving up.
+            lang = "en"
+            segments, _ = self.model.transcribe(audio, beam_size=1, language="en")
+            text = " ".join(s.text.strip() for s in segments).strip()
+        if is_caption(text):
+            text = ""   # not speech; the main loop ignores empty text
         return Transcript(text=text, language=lang, detected=info.language,
                           probability=float(info.language_probability))
