@@ -1,0 +1,63 @@
+"""Part 2: UNDERSTAND. Turn your recorded speech into text with Whisper.
+
+The Urdu/Hindi problem: spoken Urdu and Hindi sound almost the same, so Whisper
+often labels Urdu speech as Hindi and writes it in Devanagari script. Our LLM and
+our Urdu voice expect Urdu script, so we only allow the languages we support.
+
+Trick used here: faster-whisper detects the language *before* it decodes any text.
+If it picked something we don't allow, we throw that run away (nothing was decoded
+yet, so it costs almost nothing) and decode again with the best allowed language.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from . import config
+from .gpu import add_nvidia_dlls
+
+
+@dataclass
+class Transcript:
+    text: str
+    language: str       # "ur" or "en"
+    detected: str       # what Whisper guessed first, e.g. "hi" (useful for the step 3 benchmark)
+    probability: float
+
+
+def pick_language(detected: str, all_probs: list[tuple[str, float]] | None,
+                  allowed=config.ALLOWED_LANGUAGES) -> str:
+    """Return `detected` if allowed, otherwise the allowed language Whisper rated highest."""
+    if detected in allowed:
+        return detected
+    scores = dict(all_probs or [])
+    if detected == "hi" and "ur" in allowed:
+        scores["ur"] = scores.get("ur", 0) + scores.get("hi", 0)  # Hindi guess almost always means Urdu here
+    return max(allowed, key=lambda lang: scores.get(lang, 0.0))
+
+
+class SpeechToText:
+    def __init__(self, model_name=config.WHISPER_MODEL, device=config.WHISPER_DEVICE):
+        add_nvidia_dlls()
+        from faster_whisper import WhisperModel
+
+        try:
+            self.model = WhisperModel(model_name, device=device,
+                                      compute_type="int8_float16" if device == "cuda" else "int8",
+                                      download_root=str(config.MODELS_DIR / "whisper"))
+            self.device = device
+        except Exception as e:  # missing CUDA libraries, not enough VRAM, ...
+            print(f"[stt] {device} failed ({e}); falling back to CPU with the 'small' model")
+            self.model = WhisperModel("small", device="cpu", compute_type="int8",
+                                      download_root=str(config.MODELS_DIR / "whisper"))
+            self.device = "cpu"
+
+    def transcribe(self, audio: np.ndarray) -> Transcript:
+        segments, info = self.model.transcribe(audio, beam_size=1, vad_filter=False)
+        lang = pick_language(info.language, info.all_language_probs)
+        if lang != info.language:
+            segments, _ = self.model.transcribe(audio, beam_size=1, language=lang)
+        text = " ".join(s.text.strip() for s in segments).strip()
+        return Transcript(text=text, language=lang, detected=info.language,
+                          probability=float(info.language_probability))
