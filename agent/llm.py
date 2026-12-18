@@ -86,14 +86,20 @@ class Brain:
         if not model_path.exists():
             raise FileNotFoundError(f"LLM not found at {model_path}. Run: python scripts/download_models.py")
         self.llm = Llama(model_path=str(model_path), n_gpu_layers=n_gpu_layers, n_ctx=4096, verbose=False)
-        # Prefix cache. The long "decide" instructions are identical every turn, but the model
-        # alternates between two different prompts (decide / reply), which used to throw the
-        # processed prompt away each time. With the cache, only your new sentence is processed.
-        from llama_cpp import LlamaRAMCache
-        self.llm.set_cache(LlamaRAMCache(capacity_bytes=1 << 30))
         self.history: list[dict] = []   # recent conversation, so follow-ups make sense
+        # Qwen3 "thinks" out loud before answering unless told not to. Too slow for a voice agent.
+        self.no_think = "qwen3" in model_path.name.lower()
+        # Prompt snapshot. The long "decide" instructions are identical every turn, but the model
+        # alternates between two prompts (decide / reply), which throws the processed one away.
+        # So we process it once here, save the model's state, and restore it before each decide.
+        # GTX 1660 Super: about 4.0 s -> 1.5 s per decide (LlamaRAMCache: 1.7 s).
+        self._decide_state = None
+        self.decide("hello")
+        self._decide_state = self.llm.save_state()
 
     def decide(self, user_text: str) -> dict:
+        if self._decide_state is not None:
+            self.llm.load_state(self._decide_state)
         out = self.llm.create_chat_completion(
             messages=[{"role": "system", "content": DECIDE_PROMPT},
                       {"role": "user", "content": user_text}],
@@ -104,6 +110,8 @@ class Brain:
 
     def _reply_messages(self, user_text: str, tool_result: str | None, lang: str) -> list[dict]:
         system = REPLY_PROMPT.format(now=datetime.now().strftime("%I:%M %p, %A %d %B %Y"))
+        if self.no_think:
+            system += "\n/no_think"
         language = "URDU (Urdu script)" if lang == "ur" else "ENGLISH"
         content = f"{user_text}\n\n[Reply ONLY in {language}.]"
         if tool_result is not None:
@@ -116,7 +124,7 @@ class Brain:
     def reply(self, user_text: str, tool_result: str | None, lang: str = "en") -> str:
         messages = self._reply_messages(user_text, tool_result, lang)
         out = self.llm.create_chat_completion(messages=messages, temperature=0.3, max_tokens=120)
-        text = (out["choices"][0]["message"]["content"] or "").strip()
+        text = "".join(drop_thinking([out["choices"][0]["message"]["content"] or ""])).strip()
         self.history += [{"role": "user", "content": user_text}, {"role": "assistant", "content": text}]
         return text
 
@@ -129,13 +137,37 @@ class Brain:
         messages = self._reply_messages(user_text, tool_result, lang)
         stream = self.llm.create_chat_completion(messages=messages, temperature=0.3, max_tokens=120, stream=True)
         splitter, full = SentenceSplitter(), []
-        for part in stream:
-            token = part["choices"][0]["delta"].get("content") or ""
+        for token in drop_thinking(p["choices"][0]["delta"].get("content") or "" for p in stream):
             full.append(token)
             yield from splitter.feed(token)
         yield from splitter.flush()
         self.history += [{"role": "user", "content": user_text},
                          {"role": "assistant", "content": "".join(full).strip()}]
+
+
+def drop_thinking(tokens):
+    """Remove a leading <think>...</think> block from a token stream (Qwen3 sends an empty one
+    even with /no_think). Everything after it passes straight through, so streaming stays fast."""
+    buf, done = "", False
+    for token in tokens:
+        if done:
+            yield token
+            continue
+        buf += token
+        start = buf.lstrip()
+        if start.startswith("<think>"):
+            if "</think>" not in start:
+                continue
+            buf = start.split("</think>", 1)[1].lstrip()
+            if not buf:             # swallow the blank lines that follow the block
+                buf = "<think></think>"
+                continue
+        elif "<think>".startswith(start):   # could still turn into <think>
+            continue
+        done = True
+        yield buf
+    if not done and not buf.lstrip().startswith("<think>"):
+        yield buf
 
 
 class SentenceSplitter:

@@ -52,3 +52,14 @@ def test_template_reminder_and_llm_fallback():
     assert templated_reply(call, "Reminder set...", "ur") == "ٹھیک ہے، 20 منٹ بعد یاد دلاؤں گا: چائے بنانی ہے"
     assert templated_reply({"tool": "none"}, None, "en") is None            # chit-chat -> LLM
     assert templated_reply({"tool": "search_files"}, "From your files: ...", "en") is None  # needs real language
+
+
+def test_drop_thinking():
+    from agent.llm import drop_thinking
+    def run(tokens):
+        return "".join(drop_thinking(tokens))
+    assert run(["<think>", "\n\n", "</think>", "\n\n", "Hello", " there"]) == "Hello there"   # streamed
+    assert run(["<think>\n\n</think>\n\nHello"]) == "Hello"                                  # all at once
+    assert run(["Hel", "lo"]) == "Hello"                                                      # no thinking
+    assert run(["<", "3 you"]) == "<3 you"
+    assert run(["<think>", "never finished"]) == ""
