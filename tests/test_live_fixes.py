@@ -69,3 +69,23 @@ def test_splitter_drops_lone_punctuation():
     from agent.llm import SentenceSplitter
     sp = SentenceSplitter()
     assert [*sp.feed('It is called "Voice Agent."'), *sp.flush()] == ['It is called "Voice Agent.']
+
+
+def test_istft_same_rebuilds_the_signal():
+    import numpy as np
+    from agent.tts import istft_same
+    n_fft, hop = 1024, 256
+    signal = np.sin(np.arange(hop * 40) * 0.05)
+    pad = (n_fft - hop) // 2
+    padded = np.pad(signal, pad)
+    window = np.hanning(n_fft + 1)[:-1]
+    frames = np.stack([padded[i * hop:i * hop + n_fft] * window for i in range(40)])
+    out = istft_same(np.fft.rfft(frames, axis=1).T, n_fft, hop)
+    assert out.size == signal.size
+    assert np.allclose(out, signal, atol=1e-4)
+
+
+def test_resample_length():
+    import numpy as np
+    from agent.tts import resample
+    assert resample(np.zeros(16000, np.float32), 16000, 22050).size == 22050

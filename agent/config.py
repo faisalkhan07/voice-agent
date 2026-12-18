@@ -31,3 +31,7 @@ LLM_GPU_LAYERS = int(os.environ.get("VA_GPU_LAYERS", "-1"))   # -1 = whole model
 # --- Speaking (text to speech) ---
 TTS_URDU = "facebook/mms-tts-urd-script_arabic"
 TTS_ENGLISH = "facebook/mms-tts-eng"
+# Which Urdu voice: "mms" (default) or "matcha" (single speaker, trained on UrduSpeech)
+URDU_TTS = os.environ.get("VA_URDU_TTS", "mms").lower()
+MATCHA_REPO = "AhsanTalal/urdu-matcha-tts"          # text -> mel spectrogram
+MATCHA_VOCODER_REPO = "BSC-LT/vocos-mel-22khz"      # mel spectrogram -> sound
