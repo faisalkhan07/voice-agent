@@ -117,6 +117,9 @@ def main():
     reminders = Reminders(on_fire=lambda text: speak_sentences([f"Reminder: {text}"]))
     reminders.start()
     tools = Toolbox(Notes(), reminders)
+    # Load the file-search model in the background now, so the first question about your
+    # CV doesn't wait ~6 s for it.
+    threading.Thread(target=lambda: tools.docs(), daemon=True).start()
 
     # Every turn is also written to a log file as plain data. The terminal can show Urdu
     # in the wrong order, but the file always holds exactly what Whisper wrote.

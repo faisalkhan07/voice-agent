@@ -44,7 +44,7 @@ Tools:
 - open_app: open a program (notepad, calculator, cursor, spotify, file explorer, settings, steam). text = app name in English
 - open_project: open one of the user's coding projects. text = project name
 - open_website: open a website (youtube, github, linkedin, gmail, kaggle...). text = site name
-- web_search: search Google. text = search query
+- web_search: ONLY when the user says to google/search/look up something on the web. text = search query
 - youtube: search or play something on YouTube. text = what to play
 - volume: change volume. text = "up", "down" or "mute", number = steps (default 5)
 - none: anything else (chat, general knowledge questions, greetings)
@@ -65,6 +65,8 @@ Examples:
 "LinkedIn کھولو" -> {"tool": "open_website", "text": "linkedin", "number": 0}
 "آواز کم کرو" -> {"tool": "volume", "text": "down", "number": 5}
 "what is a transformer?" -> {"tool": "none", "text": "", "number": 0}
+"what is LoRA?" -> {"tool": "none", "text": "", "number": 0}
+"explain attention in simple words" -> {"tool": "none", "text": "", "number": 0}
 "آپ کیسے ہیں؟" -> {"tool": "none", "text": "", "number": 0}"""
 
 REPLY_PROMPT = """You are a friendly voice assistant for Faisal, an AI engineer in Pakistan. Your reply will be spoken aloud.
