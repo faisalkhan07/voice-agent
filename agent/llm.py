@@ -186,11 +186,11 @@ class SentenceSplitter:
             if cut is None:
                 return
             sentence, self.buf = self.buf[:cut + 1].strip(), self.buf[cut + 1:]
-            if sentence:
+            if any(ch.isalnum() for ch in sentence):   # skip leftovers like a lone closing quote
                 yield sentence
 
     def flush(self):
-        if self.buf.strip():
+        if any(ch.isalnum() for ch in self.buf):
             yield self.buf.strip()
         self.buf = ""
 

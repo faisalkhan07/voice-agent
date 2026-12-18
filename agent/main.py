@@ -159,7 +159,7 @@ def main():
                                     "timings_ms": {k: round(1000 * (x - timer.t0)) for k, x in timer.marks.items()}},
                                    ensure_ascii=False) + "\n")
             print(f"  [{timer.report()}]\n")
-        except KeyboardInterrupt:
+        except (KeyboardInterrupt, EOFError):   # EOFError: piped input ran out
             print("\nBye!")
             break
 

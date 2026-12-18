@@ -63,3 +63,9 @@ def test_drop_thinking():
     assert run(["Hel", "lo"]) == "Hello"                                                      # no thinking
     assert run(["<", "3 you"]) == "<3 you"
     assert run(["<think>", "never finished"]) == ""
+
+
+def test_splitter_drops_lone_punctuation():
+    from agent.llm import SentenceSplitter
+    sp = SentenceSplitter()
+    assert [*sp.feed('It is called "Voice Agent."'), *sp.flush()] == ['It is called "Voice Agent.']
