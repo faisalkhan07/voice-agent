@@ -1,4 +1,4 @@
-"""Compare the two Urdu voices on the same sentences: MMS first, then Matcha.
+"""Compare the two Urdu voices on the same sentences: A = MMS first, then B = Matcha (the default).
 
     python scripts/compare_voices.py            # save wavs to data/voice_compare/ (silent)
     python scripts/compare_voices.py --play     # also play them, with a label before each
@@ -41,7 +41,7 @@ def main():
             audio, sr = speaker.render(sentence)
             took = time.perf_counter() - t
             sf.write(out / f"{i}_{name}.wav", audio, sr)
-            print(f"   {name:6} {took:.2f}s to make {audio.size / sr:.2f}s of speech", flush=True)
+            print(f"   {'A' if name == 'mms' else 'B'} = {name:6} {took:.2f}s to make {audio.size / sr:.2f}s of speech", flush=True)
             if args.play:
                 play(audio, sr)
                 time.sleep(0.6)

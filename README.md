@@ -7,7 +7,7 @@ A voice assistant that runs fully on a home PC and understands the way people in
 ## How it works
 
 ```
-mic -> Silero VAD -> Whisper -> Qwen 3B (decide tool) -> run tool -> Qwen 3B (reply) -> MMS voices -> speaker
+mic -> Silero VAD -> Whisper -> Qwen 3B (decide tool) -> run tool -> Qwen 3B (reply) -> Matcha / MMS voices -> speaker
 ```
 
 | Part | Model | Runs on | File |
@@ -15,7 +15,8 @@ mic -> Silero VAD -> Whisper -> Qwen 3B (decide tool) -> run tool -> Qwen 3B (re
 | Listen | Silero VAD | CPU | `agent/audio.py` |
 | Understand | faster-whisper large-v3-turbo, int8 | GPU | `agent/stt.py` |
 | Think | Qwen2.5-3B-Instruct Q4_K_M (llama.cpp) | GPU | `agent/llm.py` |
-| Speak | Meta MMS-TTS (Urdu + English) | CPU | `agent/tts.py` |
+| Speak (Urdu) | Matcha-TTS + Vocos vocoder, ONNX | CPU | `agent/tts.py` |
+| Speak (English) | Meta MMS-TTS | CPU | `agent/tts.py` |
 | Tools | notes, reminders, time | Python | `agent/tools.py` |
 | Your files (RAG) | multilingual-e5-small embeddings | CPU | `agent/rag.py` |
 | PC + browser | whitelisted apps, projects, sites, volume | Python | `agent/pc.py` |
@@ -61,8 +62,29 @@ python eval/asr_benchmark.py data/clips/manifest.jsonl
 
 Fine-tuning: `notebooks/finetune_whisper_lora.ipynb` trains a LoRA adapter for Whisper on the code-switched part of UrduSpeech on a free Kaggle GPU, merges it, and converts it to CTranslate2. Unzip the result into `models/` and run with `VA_WHISPER_MODEL=models/whisper-cs-lora-ct2`.
 
-Results: _coming_
+## Results so far
 
-## Data credits
+Run on a GTX 1660 Super. Whisper fine-tuning results are still to come.
 
-UrduSpeech corpus by ASLP-lab (CC-BY-4.0), arXiv:2605.17846.
+**Speech to text** on 200 code-switched UrduSpeech clips ([details](results/asr_summary.md)):
+
+| Setup | WER | CER |
+|---|---|---|
+| Plain Whisper large-v3-turbo | 69.0% | 59.5% |
+| With our Urdu/English rule | **50.6%** | **48.4%** |
+
+Mixed speech is still hard: 77 of the 200 clips came out with no Urdu script at all, often as an English translation.
+
+**Tool choice** on 36 mixed-language commands ([details](results/tool_choice_summary.md)): Qwen2.5-3B 92%, Qwen3-4B 97%. Qwen2.5-3B stays the default because Qwen3-4B leaves too little GPU memory next to Whisper. Try it with `--llm`.
+
+**Urdu voice**, Matcha vs MMS. Set `VA_URDU_TTS=mms` to switch back:
+- User listening test (one listener, 6 sentences): Matcha clearer.
+- Whisper round-trip on 3 pure Urdu sentences: Matcha perfect, MMS 1 error.
+- Matcha needs 0.3 to 0.4 s per pure Urdu sentence on the CPU, MMS 0.7 to 1.4 s.
+
+## Credits
+
+- Speech data: UrduSpeech corpus by ASLP-lab (CC-BY-4.0), arXiv:2605.17846.
+- Urdu voice: [AhsanTalal/urdu-matcha-tts](https://huggingface.co/AhsanTalal/urdu-matcha-tts) (Apache-2.0), trained on UrduSpeech.
+- Vocoder: [BSC-LT/vocos-mel-22khz](https://huggingface.co/BSC-LT/vocos-mel-22khz) (Apache-2.0).
+- English voice and second Urdu voice: Meta [MMS-TTS](https://huggingface.co/facebook/mms-tts-eng) (CC-BY-NC-4.0, non-commercial use only).

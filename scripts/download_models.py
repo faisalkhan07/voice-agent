@@ -20,7 +20,11 @@ print(f"Downloading Whisper {config.WHISPER_MODEL}...")
 from faster_whisper.utils import download_model  # noqa: E402
 download_model(config.WHISPER_MODEL, cache_dir=str(config.MODELS_DIR / "whisper"))
 
-# 3. The two voices (~150 MB each)
+# 3. The voices: Matcha for Urdu (~130 MB), MMS for English and as the second Urdu voice (~150 MB each)
+from agent.tts import matcha_file  # noqa: E402
+for name, repo in config.MATCHA_FILES.items():
+    print(f"Downloading Urdu voice file {repo}/{name}...")
+    matcha_file(name)
 from transformers import AutoTokenizer, VitsModel  # noqa: E402
 for model_id in (config.TTS_URDU, config.TTS_ENGLISH):
     print(f"Downloading voice {model_id}...")

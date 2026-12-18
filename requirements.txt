@@ -1,7 +1,8 @@
 # Install PyTorch CPU first:   pip install torch --index-url https://download.pytorch.org/whl/cpu
 # Install llama.cpp with CUDA: see README
 faster-whisper>=1.1
-nvidia-cublas-cu12
+nvidia-cublas-cu12==12.4.*
+nvidia-cuda-runtime-cu12==12.4.*
 nvidia-cudnn-cu12==9.*
 silero-vad>=5.1
 onnxruntime
@@ -16,3 +17,4 @@ sentence-transformers
 pypdf
 python-docx
 soundfile
+scipy

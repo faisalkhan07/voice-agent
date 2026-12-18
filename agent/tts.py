@@ -1,6 +1,6 @@
-"""Part 4: SPEAK. Text to speech with Meta's MMS voices (one Urdu, one English).
+"""Part 4: SPEAK. Text to speech with one Urdu voice (Matcha) and one English voice (Meta MMS).
 
-Each MMS voice only knows one script. A mixed reply like
+Each voice only knows one script. A mixed reply like
     "آپ کا SOP note save ہو گیا"
 would come out garbled from either voice alone, so we split the text into runs
 of Urdu script and Latin script and let each voice say its own part.
@@ -70,8 +70,17 @@ class Voice:
         return wav.numpy().astype(np.float32)
 
 
+def matcha_file(name: str) -> str:
+    """Path to one of the Matcha voice files, downloaded the first time."""
+    from huggingface_hub import hf_hub_download
+
+    folder = config.MODELS_DIR / "matcha-urdu"
+    path = folder / name
+    return str(path) if path.exists() else hf_hub_download(config.MATCHA_FILES[name], name, local_dir=folder)
+
+
 class MatchaVoice:
-    """A second Urdu voice: Matcha-TTS, run with onnxruntime on the CPU.
+    """The default Urdu voice: Matcha-TTS, run with onnxruntime on the CPU.
 
     Two models in a row: Matcha turns letters into a mel spectrogram (a picture of the sound),
     then the Vocos vocoder turns that picture into audio. It only knows Urdu letters, so English
@@ -85,20 +94,12 @@ class MatchaVoice:
         import json
 
         import onnxruntime as ort
-        from huggingface_hub import hf_hub_download
 
-        folder = config.MODELS_DIR / "matcha-urdu"
-
-        def get(repo: str, name: str) -> str:
-            path = folder / name
-            return str(path) if path.exists() else hf_hub_download(repo, name, local_dir=folder)
-
-        with open(get(config.MATCHA_REPO, "vocab.json"), encoding="utf-8") as f:
+        with open(matcha_file("vocab.json"), encoding="utf-8") as f:
             self.vocab = json.load(f)
         cpu = ["CPUExecutionProvider"]
-        self.acoustic = ort.InferenceSession(get(config.MATCHA_REPO, "matcha_tts.onnx"), providers=cpu)
-        self.vocoder = ort.InferenceSession(get(config.MATCHA_VOCODER_REPO, "mel_spec_22khz_univ.onnx"),
-                                            providers=cpu)
+        self.acoustic = ort.InferenceSession(matcha_file("matcha_tts.onnx"), providers=cpu)
+        self.vocoder = ort.InferenceSession(matcha_file("mel_spec_22khz_univ.onnx"), providers=cpu)
 
     def synthesize(self, text: str) -> np.ndarray:
         if not _URDU_CHAR.search(text):
