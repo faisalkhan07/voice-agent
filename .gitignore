@@ -3,3 +3,6 @@ data/
 __pycache__/
 .venv/
 *.gguf
+docs/*
+!docs/sample_cv.md
+results/

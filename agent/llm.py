@@ -17,7 +17,8 @@ from datetime import datetime
 from . import config
 from .gpu import add_nvidia_dlls
 
-TOOLS = ["none", "add_note", "list_notes", "remove_note", "set_reminder", "list_reminders", "get_time"]
+TOOLS = ["none", "add_note", "list_notes", "remove_note", "set_reminder", "list_reminders", "get_time",
+         "search_files", "open_app", "open_project", "open_website", "web_search", "youtube", "volume"]
 
 DECIDE_SCHEMA = {
     "type": "object",
@@ -39,7 +40,14 @@ Tools:
 - set_reminder: remind later. text = what to remind about, number = MINUTES from now (1 hour = 60)
 - list_reminders: say which reminders are set
 - get_time: current time or date
-- none: anything else (chat, questions, greetings)
+- search_files: question about the user's own documents (CV, SOP, notes files). text = the question
+- open_app: open a program (notepad, calculator, cursor, spotify, file explorer, settings, steam). text = app name in English
+- open_project: open one of the user's coding projects. text = project name
+- open_website: open a website (youtube, github, linkedin, gmail, kaggle...). text = site name
+- web_search: search Google. text = search query
+- youtube: search or play something on YouTube. text = what to play
+- volume: change volume. text = "up", "down" or "mute", number = steps (default 5)
+- none: anything else (chat, general knowledge questions, greetings)
 
 Examples:
 "remember that I have to finish my SOP tomorrow" -> {"tool": "add_note", "text": "finish my SOP tomorrow", "number": 0}
@@ -48,7 +56,16 @@ Examples:
 "مجھے 20 منٹ بعد یاد دلانا کہ چائے بنانی ہے" -> {"tool": "set_reminder", "text": "چائے بنانی ہے", "number": 20}
 "remind me in an hour to call Ali" -> {"tool": "set_reminder", "text": "call Ali", "number": 60}
 "note number 2 ho gaya" -> {"tool": "remove_note", "text": "", "number": 2}
-"what is a transformer?" -> {"tool": "none", "text": "", "number": 0}"""
+"mere CV mein kaunse projects hain?" -> {"tool": "search_files", "text": "which projects are in my CV", "number": 0}
+"میری SOP میں ریسرچ کے بارے میں کیا لکھا ہے؟" -> {"tool": "search_files", "text": "research in my SOP", "number": 0}
+"نوٹ پیڈ کھولو" -> {"tool": "open_app", "text": "notepad", "number": 0}
+"open my hallucination project" -> {"tool": "open_project", "text": "hallucination", "number": 0}
+"یوٹیوب پہ lo-fi music لگاؤ" -> {"tool": "youtube", "text": "lo-fi music", "number": 0}
+"google karo masters in AI Germany deadlines" -> {"tool": "web_search", "text": "masters in AI Germany deadlines", "number": 0}
+"LinkedIn کھولو" -> {"tool": "open_website", "text": "linkedin", "number": 0}
+"آواز کم کرو" -> {"tool": "volume", "text": "down", "number": 5}
+"what is a transformer?" -> {"tool": "none", "text": "", "number": 0}
+"آپ کیسے ہیں؟" -> {"tool": "none", "text": "", "number": 0}"""
 
 REPLY_PROMPT = """You are a friendly voice assistant. Your reply will be spoken aloud.
 Rules:
@@ -59,7 +76,9 @@ Current time: {now}"""
 
 
 class Brain:
-    def __init__(self, model_path=config.LLM_PATH, n_gpu_layers=config.LLM_GPU_LAYERS):
+    def __init__(self, model_path=None, n_gpu_layers=config.LLM_GPU_LAYERS):
+        from pathlib import Path
+        model_path = Path(model_path or config.LLM_PATH)
         add_nvidia_dlls()
         from llama_cpp import Llama
 
@@ -86,6 +105,51 @@ class Brain:
         text = (out["choices"][0]["message"]["content"] or "").strip()
         self.history += [{"role": "user", "content": user_text}, {"role": "assistant", "content": text}]
         return text
+
+    def reply_stream(self, user_text: str, tool_result: str | None):
+        """Like reply(), but yields one sentence at a time as the model writes it.
+
+        Why: speaking can start as soon as the FIRST sentence is ready instead of
+        waiting for the whole answer. This is the biggest latency win in step 2.
+        """
+        system = REPLY_PROMPT.format(now=datetime.now().strftime("%I:%M %p, %A %d %B %Y"))
+        content = user_text if tool_result is None else f"{user_text}\n\n[Tool result: {tool_result}]"
+        messages = [{"role": "system", "content": system}, *self.history[-6:],
+                    {"role": "user", "content": content}]
+        stream = self.llm.create_chat_completion(messages=messages, temperature=0.3, max_tokens=120, stream=True)
+        splitter, full = SentenceSplitter(), []
+        for part in stream:
+            token = part["choices"][0]["delta"].get("content") or ""
+            full.append(token)
+            yield from splitter.feed(token)
+        yield from splitter.flush()
+        self.history += [{"role": "user", "content": user_text},
+                         {"role": "assistant", "content": "".join(full).strip()}]
+
+
+class SentenceSplitter:
+    """Collects streamed tokens and releases whole sentences (English . ! ? and Urdu ۔ ؟)."""
+
+    ENDS = ".!?۔؟\n"
+
+    def __init__(self, min_chars: int = 12):
+        self.buf = ""
+        self.min_chars = min_chars   # don't speak tiny fragments like "Dr." on their own
+
+    def feed(self, token: str):
+        self.buf += token
+        while True:
+            cut = next((i for i, ch in enumerate(self.buf) if ch in self.ENDS and i + 1 >= self.min_chars), None)
+            if cut is None:
+                return
+            sentence, self.buf = self.buf[:cut + 1].strip(), self.buf[cut + 1:]
+            if sentence:
+                yield sentence
+
+    def flush(self):
+        if self.buf.strip():
+            yield self.buf.strip()
+        self.buf = ""
 
 
 def parse_decision(raw: str) -> dict:

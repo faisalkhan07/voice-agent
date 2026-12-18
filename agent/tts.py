@@ -86,10 +86,22 @@ class Speaker:
         sr = self.voices["en"].sample_rate  # both MMS voices are 16 kHz
         return (np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)), sr
 
-    def say(self, text: str) -> None:
-        import sounddevice as sd
-
+    def say(self, text: str, stop=None) -> bool:
+        """Speak `text`. Returns False if `stop` (a threading.Event) cut it short."""
         audio, sr = self.render(text)
-        if audio.size:
-            sd.play(audio, sr)
-            sd.wait()
+        return play(audio, sr, stop)
+
+
+def play(audio: np.ndarray, sr: int, stop=None, block_s: float = 0.05) -> bool:
+    """Play in small blocks so we can stop within ~50 ms when you interrupt."""
+    import sounddevice as sd
+
+    if audio.size == 0:
+        return True
+    block = int(sr * block_s)
+    with sd.OutputStream(samplerate=sr, channels=1, dtype="float32") as out:
+        for i in range(0, audio.size, block):
+            if stop is not None and stop.is_set():
+                return False
+            out.write(audio[i:i + block].reshape(-1, 1))
+    return True

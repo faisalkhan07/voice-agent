@@ -10,3 +10,8 @@ num2words
 huggingface_hub
 numpy
 pytest
+# step 2
+sentence-transformers
+pypdf
+python-docx
+soundfile

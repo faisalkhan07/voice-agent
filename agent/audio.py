@@ -60,42 +60,69 @@ class Segmenter:
 
 
 class Listener:
-    """Mic + Silero VAD + Segmenter. Call `next_utterance()` to wait for you to say something."""
+    """Mic + Silero VAD + Segmenter, running on its own thread.
 
-    def __init__(self):
+    Normal mode: finished utterances land in a queue; `next_utterance()` waits for one.
+    While the agent speaks (`speaking` is set):
+      - barge_in=False: mic audio is thrown away so the agent can't hear itself.
+      - barge_in=True:  we keep listening with a stricter threshold. If you talk for
+        ~0.3 s, `interrupted` is set (main.py stops the playback) and what you say is
+        recorded as your next utterance. Use headphones, otherwise the agent's own
+        voice coming out of the speakers can trigger it.
+    """
+
+    BARGE_IN_THRESHOLD = 0.8
+    BARGE_IN_CHUNKS = 10   # 10 x 32 ms = 0.32 s of clear speech
+
+    def __init__(self, barge_in: bool = False):
         import sounddevice as sd
         from silero_vad import load_silero_vad
 
         self.vad = load_silero_vad()
         self.segmenter = Segmenter()
-        self.muted = threading.Event()   # set while the agent is speaking (see main.py)
+        self.barge_in = barge_in
+        self.speaking = threading.Event()
+        self.interrupted = threading.Event()
         self._chunks: queue.Queue[np.ndarray] = queue.Queue()
+        self.utterances: queue.Queue[np.ndarray] = queue.Queue()
         self.stream = sd.InputStream(samplerate=config.SAMPLE_RATE, channels=1, dtype="float32",
                                      blocksize=config.CHUNK, callback=self._on_audio)
         self.stream.start()
+        threading.Thread(target=self._worker, daemon=True).start()
 
     def _on_audio(self, indata, frames, time_info, status):
         # Runs on the audio thread: do as little as possible, just hand the chunk over.
         self._chunks.put(indata[:, 0].copy())
 
-    def next_utterance(self) -> np.ndarray:
+    def _worker(self):
         import torch
 
+        loud_run = 0
         while True:
             chunk = self._chunks.get()
-            if self.muted.is_set():
-                # The agent is talking. Throw mic audio away so it doesn't hear itself.
-                self.segmenter.reset()
-                self.vad.reset_states()
+            if self.speaking.is_set() and not self.interrupted.is_set():
+                if not self.barge_in:
+                    self.segmenter.reset()
+                    continue
+                prob = self.vad(torch.from_numpy(chunk), config.SAMPLE_RATE).item()
+                loud_run = loud_run + 1 if prob >= self.BARGE_IN_THRESHOLD else 0
+                if loud_run >= self.BARGE_IN_CHUNKS:
+                    self.interrupted.set()   # main.py sees this and stops talking
+                    loud_run = 0
+                    self.segmenter.push(chunk, 1.0)  # start recording (pre-roll holds the first 0.3 s)
+                else:
+                    self.segmenter.preroll.append(chunk)
                 continue
             prob = self.vad(torch.from_numpy(chunk), config.SAMPLE_RATE).item()
             utterance = self.segmenter.push(chunk, prob)
             if utterance is not None:
                 self.vad.reset_states()
-                return utterance
+                self.utterances.put(utterance)
+
+    def next_utterance(self) -> np.ndarray:
+        return self.utterances.get()
 
     def flush(self):
-        """Drop any audio that piled up (e.g. while the agent was speaking)."""
-        while not self._chunks.empty():
-            self._chunks.get_nowait()
-        self.segmenter.reset()
+        """Drop utterances that piled up (e.g. echo picked up while the agent was speaking)."""
+        while not self.utterances.empty():
+            self.utterances.get_nowait()

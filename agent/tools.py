@@ -106,11 +106,20 @@ class Reminders:
 class Toolbox:
     """Maps the tool names the LLM can choose to the Python that runs them."""
 
-    def __init__(self, notes: Notes, reminders: Reminders):
+    def __init__(self, notes: Notes, reminders: Reminders, docs=None):
         self.notes, self.reminders = notes, reminders
+        self._docs = docs   # DocSearch, loaded on first use (the embedding model takes a few seconds)
+
+    def docs(self):
+        if self._docs is None:
+            from .rag import DocSearch
+            self._docs = DocSearch()
+        return self._docs
 
     def run(self, call: dict) -> str | None:
         """Run the LLM's chosen tool. Returns None when no tool was needed."""
+        from . import pc
+
         tool = call.get("tool", "none")
         text = str(call.get("text", "")).strip()
         number = call.get("number", 0) or 0
@@ -126,4 +135,18 @@ class Toolbox:
             return self.reminders.list()
         if tool == "get_time":
             return "It is " + datetime.now().strftime("%I:%M %p on %A, %d %B %Y")
+        if tool == "search_files":
+            return self.docs().search(text)
+        if tool == "open_app":
+            return pc.open_app(text)
+        if tool == "open_project":
+            return pc.open_project(text)
+        if tool == "open_website":
+            return pc.open_website(text)
+        if tool == "web_search":
+            return pc.web_search(text)
+        if tool == "youtube":
+            return pc.youtube(text)
+        if tool == "volume":
+            return pc.volume(text, int(number) or 5)
         return None

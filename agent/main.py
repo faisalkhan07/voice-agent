@@ -1,15 +1,22 @@
-"""The loop that ties the five parts together:
+"""The loop that ties everything together:
 
-    listen -> transcribe -> decide tool -> run tool -> reply -> speak -> listen ...
+    listen -> transcribe -> decide tool -> run tool -> reply (streamed) -> speak -> listen ...
+
+Step 2 speed-up, "pipelining": the reply is produced sentence by sentence. A worker
+thread writes the next sentence and turns it into audio WHILE the current one is
+playing, so you hear the first sentence long before the whole reply is finished.
 
 Run:
-    python -m agent.main             # talk to it
-    python -m agent.main --text      # type instead of speaking (good for debugging)
-    python -m agent.main --no-voice  # print replies instead of speaking them
+    python -m agent.main                 # talk to it
+    python -m agent.main --barge-in      # you can interrupt it (use headphones)
+    python -m agent.main --text          # type instead of speaking (debugging)
+    python -m agent.main --no-voice      # print replies instead of speaking
+    python -m agent.main --llm models\\some-other-model.gguf
 """
 from __future__ import annotations
 
 import argparse
+import queue
 import threading
 import time
 
@@ -17,32 +24,30 @@ from .tools import Notes, Reminders, Toolbox
 
 
 class Timer:
-    """Measures how long each stage takes. Step 2 is all about shrinking these numbers."""
+    """Measures each stage. 'first audio' is the number that decides if it feels live."""
 
     def __init__(self):
-        self.marks: list[tuple[str, float]] = []
         self.t0 = time.perf_counter()
+        self.marks: dict[str, float] = {}
 
     def mark(self, name: str):
-        self.marks.append((name, time.perf_counter()))
+        self.marks.setdefault(name, time.perf_counter())
 
     def report(self) -> str:
-        prev, parts = self.t0, []
-        for name, t in self.marks:
-            parts.append(f"{name} {1000 * (t - prev):.0f}ms")
-            prev = t
-        return " | ".join(parts) + f" | total {1000 * (prev - self.t0):.0f}ms"
+        return " | ".join(f"{k} {1000 * (v - self.t0):.0f}ms" for k, v in self.marks.items())
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--text", action="store_true", help="type instead of using the mic")
     ap.add_argument("--no-voice", action="store_true", help="print replies, don't speak")
+    ap.add_argument("--barge-in", action="store_true", help="let me interrupt the agent (use headphones)")
+    ap.add_argument("--llm", help="path to a different GGUF model")
     args = ap.parse_args()
 
     print("Loading models (first run downloads them)...")
     from .llm import Brain
-    brain = Brain()
+    brain = Brain(args.llm)
 
     speaker = None
     if not args.no_voice:
@@ -54,29 +59,58 @@ def main():
         from .audio import Listener
         from .stt import SpeechToText
         stt = SpeechToText()
-        listener = Listener()
+        listener = Listener(barge_in=args.barge_in)
 
     speak_lock = threading.Lock()   # the main loop and reminders must not talk over each other
 
-    def say(text: str):
-        print(f"Agent: {text}")
+    def speak_sentences(sentences, timer: Timer | None = None) -> bool:
+        """Speak an iterator of sentences with pipelining. Returns False if interrupted."""
         if speaker is None:
-            return
-        with speak_lock:
-            if listener:
-                listener.muted.set()      # mic off: don't let the agent hear itself
+            for s in sentences:
+                print(f"Agent: {s}")
+                if timer:
+                    timer.mark("first sentence")
+            return True
+
+        from .tts import play
+        audio_q: queue.Queue = queue.Queue(maxsize=3)
+
+        def produce():  # LLM + TTS on a worker thread
             try:
-                speaker.say(text)
+                for s in sentences:
+                    if stop.is_set():
+                        break   # you interrupted: stop generating, the LLM must be free for your next turn
+                    print(f"Agent: {s}")
+                    audio_q.put(speaker.render(s))
+            finally:
+                audio_q.put(None)
+
+        with speak_lock:
+            stop = listener.interrupted if listener else threading.Event()
+            stop.clear()
+            if listener:
+                listener.speaking.set()
+            threading.Thread(target=produce, daemon=True).start()
+            finished = True
+            try:
+                while (item := audio_q.get()) is not None:
+                    if timer:
+                        timer.mark("first audio")
+                    if not play(*item, stop=stop):
+                        finished = False
+                        print("  (interrupted)")
+                        while audio_q.get() is not None:   # wait for the worker to stop
+                            pass
+                        break
             finally:
                 if listener:
-                    time.sleep(0.2)       # let the room echo die down
-                    listener.flush()
-                    listener.muted.clear()
+                    if finished:
+                        time.sleep(0.2)       # let the room echo die down
+                        listener.flush()      # drop anything the mic picked up from the speakers
+                    listener.speaking.clear()
+        return finished
 
-    def on_reminder(text: str):
-        say(f"Reminder: {text}")
-
-    reminders = Reminders(on_fire=on_reminder)
+    reminders = Reminders(on_fire=lambda text: speak_sentences([f"Reminder: {text}"]))
     reminders.start()
     tools = Toolbox(Notes(), reminders)
 
@@ -103,11 +137,10 @@ def main():
             timer.mark("decide")
             tool_result = tools.run(call)
             if tool_result is not None:
-                print(f"  tool: {call['tool']} -> {tool_result}")
-            reply = brain.reply(user_text, tool_result)
-            timer.mark("reply")
-            say(reply)
-            timer.mark("speak")
+                print(f"  tool: {call['tool']}({call.get('text', '')!r}) -> {tool_result[:200]}")
+                timer.mark("tool")
+            speak_sentences(brain.reply_stream(user_text, tool_result), timer)
+            timer.mark("done")
             print(f"  [{timer.report()}]\n")
         except KeyboardInterrupt:
             print("\nBye!")
