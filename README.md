@@ -2,7 +2,7 @@
 
 A voice assistant that runs fully on a home PC and understands the way people in Pakistan actually talk: Urdu, English, and both in one sentence ("kal ka SOP reminder set kar do").
 
-> Work in progress: voice loop, tools and benchmarks are built; Whisper fine-tuning results coming.
+> Fine-tuning Whisper on code-switched speech cut its word error rate from 50% to 23% on a test set and from 57% to 19% on my own voice. See [Results](#results).
 
 ## How it works
 
@@ -13,7 +13,7 @@ mic -> Silero VAD -> Whisper -> Qwen 3B (decide tool) -> run tool -> Qwen 3B (re
 | Part | Model | Runs on | File |
 |---|---|---|---|
 | Listen | Silero VAD | CPU | `agent/audio.py` |
-| Understand | faster-whisper large-v3-turbo, int8 | GPU | `agent/stt.py` |
+| Understand | faster-whisper large-v3-turbo, fine-tuned with LoRA, int8 | GPU | `agent/stt.py` |
 | Think | Qwen2.5-3B-Instruct Q4_K_M (llama.cpp) | GPU | `agent/llm.py` |
 | Speak (Urdu) | Matcha-TTS + Vocos vocoder, ONNX | CPU | `agent/tts.py` |
 | Speak (English) | Meta MMS-TTS | CPU | `agent/tts.py` |
@@ -62,27 +62,83 @@ python scripts/record_clips.py                               # record 40 of your
 python eval/asr_benchmark.py data/clips/manifest.jsonl
 ```
 
-Fine-tuning: `notebooks/finetune_whisper_lora.ipynb` trains a LoRA adapter for Whisper on the code-switched part of UrduSpeech on a free Kaggle GPU, merges it, and converts it to CTranslate2. Unzip the result into `models/` and run with `VA_WHISPER_MODEL=models/whisper-cs-lora-ct2`.
+Fine-tuning: upload `notebooks/finetune_whisper_lora.ipynb` to Kaggle (GPU T4, internet on, Save & Run All, about 3 hours). Download `whisper-cs-lora-ct2.zip` from its Output tab and unzip it into `models/`. The agent then uses it automatically.
 
-## Results so far
+`python scripts/record_clips_gui.py` is the recorder to use on Windows: it shows Urdu correctly.
 
-Run on a GTX 1660 Super. Whisper fine-tuning results are still to come.
+## Results
 
-**Speech to text** on 200 code-switched UrduSpeech clips ([details](results/asr_summary.md)):
+Run on a GTX 1660 Super (6 GB), December 2026.
 
-| Setup | WER | CER |
+### Speech to text: fine-tuning Whisper for mixed Urdu-English
+
+`notebooks/finetune_whisper_lora.ipynb` trains LoRA adapters for Whisper large-v3-turbo on the code-switched part of
+UrduSpeech, on a free Kaggle T4. The agent uses the result automatically once it is unzipped into
+`models/whisper-cs-lora-ct2` (set `VA_WHISPER_MODEL=large-v3-turbo` for the original).
+
+Word error rate, lower is better. Both columns use the agent's own speech code (Urdu/English rule, beam size 1).
+
+| Test set | Original Whisper | **Fine-tuned** |
 |---|---|---|
-| Plain Whisper large-v3-turbo | 69.0% | 59.5% |
-| With our Urdu/English rule | **50.6%** | **48.4%** |
+| 200 UrduSpeech test clips (TV, podcasts, vlogs) | 50.4% | **22.6%** |
+| same, counting English words in Urdu letters as correct | 45.7% | **20.6%** |
+| 40 sentences recorded by me (my voice, my commands) | 56.9% | **18.7%** |
+| same, counting English words in Urdu letters as correct | 41.7% | **15.2%** |
+| Mixed sentences that came out as an English translation | 79 of 200, 7 of 40 | **0 and 0** |
 
-Mixed speech is still hard: 77 of the 200 clips came out with no Urdu script at all, often as an English translation.
+Plain Whisper with no language rule: 69.0% on the 200 clips, 86.2% on my 40.
 
-**Tool choice** on 36 mixed-language commands ([details](results/tool_choice_summary.md)): Qwen2.5-3B 92%, Qwen3-4B 97%. After fixes from a live test (prompt examples plus word checks in `agent/guards.py`), Qwen2.5-3B got 20 of 20 new sentences right. Qwen2.5-3B stays the default because Qwen3-4B leaves too little GPU memory next to Whisper. Try it with `--llm`.
+Examples from my own clips:
 
-**Urdu voice**, Matcha vs MMS. Set `VA_URDU_TTS=mms` to switch back:
-- User listening test (one listener, 6 sentences): Matcha clearer.
+| I said | Original Whisper | Fine-tuned |
+|---|---|---|
+| یار یہ model بہت slow چل رہا ہے | یا یہ موڈل بہت سلو چل رہا ہے | یار یہ model بہت slow چل رہا ہے |
+| Friday کو presentation ہے slides ready کرنی ہیں | The presentation of Friday is ready for the presentation. | Friday کو presentation ہے slides ready کرنی ہیں |
+| اپنے GPU کا temperature check کرو | اپنے جی پیو کا ٹیمپریچر چیک کرو | اپنے GPU کا temperature check کرو |
+| Kaggle پہ training start ہو گئی ہے کیا | کیا گل پر ٹریننگ سٹارٹ ہو گئی ہے کیا؟ | گگل پہ training start ہو گئی ہے کیا؟ |
+
+Speed is unchanged (about 0.6 s per command on the GPU) and it uses slightly less memory (870 MB instead of 970 MB).
+
+**Training:** 9,000 clips (about 12 hours of speech), 1,200 steps of 16 clips, LoRA rank 32 on the attention layers
+(13.1M trainable of 822M parameters, 1.6%), 2 h 43 min of training on one T4, 3 h 4 min for the whole notebook.
+Validation loss on 200 held-out clips went down at every check (0.535, 0.513, 0.495, 0.488), so no sign of overfitting.
+The fine-tuned model is not published; you create it by running the notebook.
+
+**Things that went wrong and were caught:**
+- *Test clips in the training data.* UrduSpeech's test clips come from the same shows as its training clips, and
+  15 of the 400 test sentences appear word for word in the training data. The notebook drops every training clip that
+  shares a 5-word phrase with any test sentence (407 clips).
+- *A display bug that looked like a speech bug.* Windows' terminal, and at first the recorder window, show mixed
+  Urdu-English lines in the wrong order. I read 8 sentences in that scrambled order, which made Whisper look worse.
+  A right-to-left marker fixed the display; after re-recording those 8, the original Whisper's error rate on my clips
+  went from 68.2% to 56.9%, before any training.
+- *A converter crash after training.* A tiny end-to-end run on the PC (whisper-tiny, 8 clips) found that the
+  conversion step needed a file newer `transformers` no longer writes, before it could fail after 2 GPU hours.
+
+### Choosing the right action
+
+Tool choice on 36 mixed-language commands ([details](results/tool_choice_summary.md)): Qwen2.5-3B 92%, Qwen3-4B 97%.
+After fixes from a live test (prompt examples plus word checks in `agent/guards.py`), Qwen2.5-3B got 20 of 20 new
+sentences right. Qwen2.5-3B stays the default because Qwen3-4B leaves too little GPU memory next to Whisper. Try it with `--llm`.
+
+### Urdu voice
+
+Matcha vs MMS (set `VA_URDU_TTS=mms` to switch back):
+- Listening test (one listener, 6 sentences): Matcha clearer.
 - Whisper round-trip on 3 pure Urdu sentences: Matcha perfect, MMS 1 error.
 - Matcha needs 0.3 to 0.4 s per pure Urdu sentence on the CPU, MMS 0.7 to 1.4 s.
+
+### Limitations
+
+- **Small tests.** 200 + 40 clips for speech, 36 + 12 + 20 sentences for tool choice. Treat the numbers as rough.
+- **The 200 test clips are not fully independent.** They come from the same corpus as the training clips, so speakers
+  and recording conditions may overlap even after removing shared sentences. My own 40 clips are the independent test,
+  but they are one speaker.
+- **Names are still hard:** "Kaggle" comes out as "گگل", "Atif Aslam" as "عاطف حسلم".
+- **English-only sentences did not improve** (42% on my 6 English clips, mostly "10" vs "ten" and "Ammi" heard as "him").
+  The fine-tuned model also labels every clip as Urdu, so the agent picks its reply language from the words instead.
+- **The 3B LLM gets facts wrong** sometimes. It is fine for picking tools, not as a source of knowledge.
+- **The English voice and the alternative Urdu voice (Meta MMS) are non-commercial only** (CC-BY-NC-4.0).
 
 ## Credits
 

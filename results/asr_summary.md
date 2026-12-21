@@ -1,5 +1,27 @@
 # Speech to text on mixed Urdu-English speech
 
+## Fine-tuned Whisper (2026-12-21)
+
+LoRA fine-tune of large-v3-turbo on 9,000 US-CS clips (`notebooks/finetune_whisper_lora.ipynb`), converted to
+CTranslate2 int8. Same code and settings as below (our ur/en rule, `int8_float32`, beam size 1).
+
+| Test set | Original | Fine-tuned |
+|---|---|---|
+| 200 UrduSpeech clips, WER | 50.4% | **22.6%** |
+| 200 clips, WER either script | 45.7% | **20.6%** |
+| 200 clips, CER | 48.0% | **17.4%** |
+| 40 own clips (one speaker), WER | 56.9% | **18.7%** |
+| 40 own clips, WER either script | 41.7% | **15.2%** |
+| 40 own clips, CER | 58.7% | **12.8%** |
+| Came out as English with no Urdu script | 79/200, 7/40 | 0/200, 0/40 |
+
+By sentence type on the 40 own clips (WER): mixed (32) 61.9% to 23.0%, pure Urdu (2) 61.5% to 15.4%,
+English (6) 41.9% to 41.9%. The fine-tuned model detects every clip as Urdu (200/200, 40/40).
+
+Notebook check on 100 held-out training-corpus clips (transformers, no language rule): WER 76.6% to 46.0%, CER 66.1% to 33.7%.
+
+## Original Whisper
+
 200 random short clips (seed 0) from the UrduSpeech benchmark set (US-benchmark-CS, CC-BY-4.0),
 faster-whisper large-v3-turbo, beam size 1, GTX 1660 Super. Lower is better. Run on 2026-12-19.
 
