@@ -1,5 +1,7 @@
 # Urdu-English Voice Agent
 
+> A learning project: I tried building this and it is not perfect at all. The assistant part (a small 3B model) still makes mistakes; the measured result is the Whisper fine-tuning.
+
 A voice assistant that runs fully on a home PC and understands the way people in Pakistan actually talk: Urdu, English, and both in one sentence ("kal ka SOP reminder set kar do").
 
 > Fine-tuning Whisper on code-switched speech cut its word error rate from 50% to 23% on a test set and from 57% to 19% on my own voice. See [Results](#results).
