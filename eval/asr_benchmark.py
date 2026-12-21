@@ -107,6 +107,7 @@ def error_rates(refs: list[str], hyps: list[str]) -> tuple[float, float]:
 
 def model_tag(whisper: str | None) -> str:
     """Name used in result files: 'base' for the original Whisper, else the model folder's name."""
+    from agent import config
     name = Path(whisper or config.WHISPER_MODEL).name
     return "base" if name == config.BASE_WHISPER else name
 
