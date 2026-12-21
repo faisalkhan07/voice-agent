@@ -105,6 +105,12 @@ def error_rates(refs: list[str], hyps: list[str]) -> tuple[float, float]:
     return w_err / w_tot, c_err / c_tot
 
 
+def model_tag(whisper: str | None) -> str:
+    """Name used in result files: 'base' for the original Whisper, else the model folder's name."""
+    name = Path(whisper or config.WHISPER_MODEL).name
+    return "base" if name == config.BASE_WHISPER else name
+
+
 def run(manifest: Path, limit: int | None, whisper: str | None, restrict: bool, partial: Path | None = None):
     import soundfile as sf
     from agent import config
@@ -156,7 +162,7 @@ if __name__ == "__main__":
 
     out = Path(__file__).resolve().parent.parent / "results"
     out.mkdir(exist_ok=True)
-    name = f"asr_{args.manifest.parent.name}_{Path(args.whisper or 'base').name}.json"
+    name = f"asr_{args.manifest.parent.name}_{model_tag(args.whisper)}.json"
     results = []
     for restrict in ([True] if args.only_restricted else [False, True]):
         partial = (out / name).with_suffix(f".{'restricted' if restrict else 'auto'}.jsonl")

@@ -16,7 +16,13 @@ MAX_UTTERANCE_S = 15
 
 # --- Speech to text (faster-whisper) ---
 # large-v3-turbo is much better at Urdu than "small", and int8 keeps it near 1 GB of VRAM.
-WHISPER_MODEL = os.environ.get("VA_WHISPER_MODEL", "large-v3-turbo")
+# If you trained the fine-tuned version (notebooks/finetune_whisper_lora.ipynb) and unzipped it into
+# models/, it is used by default: it halves the errors on mixed Urdu-English speech.
+# VA_WHISPER_MODEL=large-v3-turbo goes back to the original.
+BASE_WHISPER = "large-v3-turbo"
+FINETUNED_WHISPER = MODELS_DIR / "whisper-cs-lora-ct2"
+WHISPER_MODEL = os.environ.get("VA_WHISPER_MODEL") or (
+    str(FINETUNED_WHISPER) if (FINETUNED_WHISPER / "model.bin").exists() else BASE_WHISPER)
 WHISPER_DEVICE = os.environ.get("VA_WHISPER_DEVICE", "cuda")      # falls back to cpu if cuda fails
 # On a GTX 1660 Super int8_float32 is clearly faster than int8_float16 (16-bit maths is slow on this card).
 WHISPER_COMPUTE = os.environ.get("VA_WHISPER_COMPUTE", "int8_float32")

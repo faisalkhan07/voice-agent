@@ -140,11 +140,13 @@ def main():
                 timer = Timer()
                 result = stt.transcribe(audio)
                 timer.mark("stt")
-                user_text, lang, detected = result.text, result.language, result.detected
+                # Reply in the language of the words we heard. The fine-tuned Whisper labels every
+                # clip "ur", even English ones, so its label can't decide the reply language.
+                user_text, lang, detected = result.text, detect_lang(result.text), result.detected
                 if not user_text:
                     continue
                 note = f" (Whisper first guessed '{result.detected}')" if result.detected != result.language else ""
-                print(f"You [{result.language}]{note}: {user_text}")
+                print(f"You [{lang}]{note}: {user_text}")
 
             call = brain.decide(user_text)
             timer.mark("decide")

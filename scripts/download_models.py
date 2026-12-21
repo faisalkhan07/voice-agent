@@ -16,9 +16,11 @@ else:
     hf_hub_download(config.LLM_REPO, config.LLM_FILE, local_dir=config.MODELS_DIR)
 
 # 2. Whisper (~1.6 GB for large-v3-turbo)
-print(f"Downloading Whisper {config.WHISPER_MODEL}...")
+# The fine-tuned Whisper isn't downloadable: you make it with notebooks/finetune_whisper_lora.ipynb.
+# The original is always fetched, as the fallback.
+print(f"Downloading Whisper {config.BASE_WHISPER}...")
 from faster_whisper.utils import download_model  # noqa: E402
-download_model(config.WHISPER_MODEL, cache_dir=str(config.MODELS_DIR / "whisper"))
+download_model(config.BASE_WHISPER, cache_dir=str(config.MODELS_DIR / "whisper"))
 
 # 3. The voices: Matcha for Urdu (~130 MB), MMS for English and as the second Urdu voice (~150 MB each)
 from agent.tts import matcha_file  # noqa: E402

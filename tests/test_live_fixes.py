@@ -170,3 +170,9 @@ def test_whisper_encoder_runs_once_per_clip():
     assert model.encode(clip) == 1 and model.encode(again) == 1
     other = np.random.rand(128, 3000).astype(np.float32)
     assert model.encode(other) == 2         # a different clip is really encoded
+
+
+def test_reply_language_comes_from_the_words():
+    from agent.replies import detect_lang
+    assert detect_lang("Open the calculator please.") == "en"
+    assert detect_lang("LinkedIn کھولو اور messages check کرو") == "ur"
